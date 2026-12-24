@@ -1,6 +1,9 @@
 package com.krdrx.mtz
 
 import android.content.ClipData
+import android.content.ContentValues
+import android.os.Build
+import android.provider.MediaStore
 import android.content.ClipboardManager
 import android.net.Uri
 import android.widget.Toast
@@ -246,8 +249,42 @@ private fun MtzHome() {
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = { showApplyInfo = true }) {
-                                        Text("Terapkan")
+                                    OutlinedButton(onClick = {
+                                        runCatching {
+                                            require(Build.VERSION.SDK_INT >= 29) {
+                                                "Ekspor otomatis membutuhkan Android 10 atau lebih baru."
+                                            }
+                                            val values = ContentValues().apply {
+                                                put(MediaStore.Downloads.DISPLAY_NAME, theme.name)
+                                                put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+                                                put(MediaStore.Downloads.RELATIVE_PATH, "Download/MTZ-KRDRX")
+                                                put(MediaStore.Downloads.IS_PENDING, 1)
+                                            }
+                                            val uri = context.contentResolver.insert(
+                                                MediaStore.Downloads.EXTERNAL_CONTENT_URI, values
+                                            ) ?: error("Tidak bisa membuat file di folder Download.")
+                                            context.contentResolver.openOutputStream(uri).use { output ->
+                                                requireNotNull(output) { "Tidak bisa menulis file ekspor." }
+                                                theme.file.inputStream().use { input -> input.copyTo(output) }
+                                            }
+                                            val complete = ContentValues().apply {
+                                                put(MediaStore.Downloads.IS_PENDING, 0)
+                                            }
+                                            context.contentResolver.update(uri, complete, null, null)
+                                            val launch = context.packageManager.getLaunchIntentForPackage(
+                                                "com.android.thememanager"
+                                            )
+                                            if (launch != null) {
+                                                context.startActivity(launch)
+                                                message = "MTZ diekspor ke Download/MTZ-KRDRX. Di Theme Manager buka Akun > Tema > Impor."
+                                            } else {
+                                                message = "MTZ diekspor ke Download/MTZ-KRDRX, tetapi Theme Manager tidak bisa dibuka."
+                                            }
+                                        }.onFailure {
+                                            message = "Ekspor gagal: ${it.message ?: "kesalahan tidak diketahui"}"
+                                        }
+                                    }) {
+                                        Text("Ekspor & buka Themes")
                                     }
                                     TextButton(onClick = {
                                         if (theme.file.delete()) {
@@ -275,7 +312,7 @@ private fun MtzHome() {
             onDismissRequest = { showApplyInfo = false },
             title = { Text("Penerapan belum tersedia") },
             text = {
-                Text("File sudah lolos pemeriksaan arsip. Integrasi Theme Manager belum dijalankan karena jalur penerapan berbeda antar versi MIUI dan HyperOS.")
+                Text("Penerapan langsung belum didukung pada Theme Manager perangkat ini. Gunakan tombol Ekspor & buka Themes, lalu di Theme Manager buka Akun > Tema > Impor dan pilih file dari Download/MTZ-KRDRX.")
             },
             confirmButton = {
                 TextButton(onClick = { showApplyInfo = false }) { Text("Mengerti") }
