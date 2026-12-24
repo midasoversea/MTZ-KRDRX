@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
         }
         val args = Shizuku.UserServiceArgs(
             ComponentName(this, ShizukuProbeService::class.java)
-        ).daemon(false).tag("mtz-krdrx-readonly-probe").version(1)
+        ).daemon(false).processNameSuffix("mtz_probe").tag("mtz-krdrx-readonly-probe").version(2)
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 val probe = IShizukuProbe.Stub.asInterface(binder)
