@@ -146,6 +146,14 @@ private fun MtzHome() {
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
+                        "ApplyThemeForScreenshot: " + when {
+                            diagnostics.applyThemeActivity == null -> "Tidak ditemukan"
+                            diagnostics.applyThemeActivityExported == true -> "Ditemukan dan exported"
+                            else -> "Ditemukan tetapi tidak exported"
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
                         "Shizuku: " + when {
                             !diagnostics.shizukuInstalled -> "Belum terpasang"
                             !diagnostics.shizukuRunning -> "Terpasang, server tidak aktif"
