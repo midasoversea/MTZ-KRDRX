@@ -36,7 +36,7 @@ object MtzArchiveValidator {
                 count++
                 require(count <= MAX_ENTRIES) { "Arsip memiliki terlalu banyak entri." }
 
-                val normalized = entry.name.replace('\\\\', '/')
+                val normalized = entry.name.replace(92.toChar(), '/')
                 require(!normalized.startsWith("/") && !Regex("^[A-Za-z]:").containsMatchIn(normalized)) {
                     "Arsip berisi jalur file absolut."
                 }
