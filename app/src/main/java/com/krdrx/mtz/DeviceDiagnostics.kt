@@ -14,13 +14,23 @@ data class DeviceDiagnostics(
     val shizukuRunning: Boolean,
     val shizukuPermissionGranted: Boolean,
     val shizukuUid: Int?,
-    val themeManagerVersion: String?
+    val themeManagerVersion: String?,
+    val applyThemeActivity: String?,
+    val applyThemeActivityExported: Boolean?
 )
 
 object DeviceDiagnosticsReader {
     fun read(context: Context): DeviceDiagnostics {
         val shizukuInstalled = packageInstalled(context, "moe.shizuku.privileged.api")
         val themeVersion = packageVersion(context, "com.android.thememanager")
+        val applyActivity = runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(
+                "com.android.thememanager", PackageManager.GET_ACTIVITIES
+            ).activities?.firstOrNull {
+                it.name.substringAfterLast(".") == "ApplyThemeForScreenshot"
+            }
+        }.getOrNull()
         val running = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         val permission = if (running) {
             runCatching { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }
@@ -37,7 +47,9 @@ object DeviceDiagnosticsReader {
             shizukuRunning = running,
             shizukuPermissionGranted = permission,
             shizukuUid = uid,
-            themeManagerVersion = themeVersion
+            themeManagerVersion = themeVersion,
+            applyThemeActivity = applyActivity?.name,
+            applyThemeActivityExported = applyActivity?.exported
         )
     }
 
