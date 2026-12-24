@@ -32,9 +32,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.File
-import java.util.zip.ZipFile
+import java.io.InputStream
 
-data class MtzFile(val name: String, val file: File, val size: Long)
+data class MtzFile(
+    val name: String,
+    val file: File,
+    val size: Long,
+    val metadata: MtzMetadata
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,7 +51,17 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MtzHome() {
     val context = LocalContext.current
-    val themes = remember { mutableStateListOf<MtzFile>() }
+    val themes = remember {
+        mutableStateListOf<MtzFile>().apply {
+            val directory = File(context.filesDir, "themes")
+            directory.listFiles()?.filter { it.isFile && it.extension.equals("mtz", true) }
+                ?.forEach { file ->
+                    runCatching {
+                        add(MtzFile(file.name, file, file.length(), MtzArchiveValidator.inspect(file)))
+                    }.onFailure { file.delete() }
+                }
+        }
+    }
     var message by remember { mutableStateOf("Impor file MTZ dari penyimpanan perangkat.") }
     var showApplyInfo by remember { mutableStateOf(false) }
 
@@ -54,30 +69,44 @@ private fun MtzHome() {
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
+        val temporary = File(context.cacheDir, "import-${System.currentTimeMillis()}.part")
         runCatching {
             val displayName = context.contentResolver.query(
                 uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
             )?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             } ?: "theme-${System.currentTimeMillis()}.mtz"
+
             require(displayName.endsWith(".mtz", ignoreCase = true)) {
-                "Pilih file dengan ekstensi .mtz"
+                "Pilih file dengan ekstensi .mtz."
             }
-            val destination = File(context.filesDir, "themes").apply { mkdirs() }
-            val output = File(destination, displayName)
+
             context.contentResolver.openInputStream(uri).use { input ->
                 requireNotNull(input) { "File tidak bisa dibaca." }
-                output.outputStream().use { out -> input.copyTo(out) }
+                copyWithLimit(input, temporary, MtzArchiveValidator.MAX_ARCHIVE_BYTES)
             }
-            ZipFile(output).use { zip ->
-                require(zip.entries().hasMoreElements()) { "Arsip MTZ kosong." }
-            }
-            themes.removeAll { it.name == displayName }
-            themes.add(MtzFile(displayName, output, output.length()))
-            message = "File berhasil diimpor dan lolos pemeriksaan arsip ZIP."
+
+            val metadata = MtzArchiveValidator.inspect(temporary)
+            val directory = File(context.filesDir, "themes").apply { mkdirs() }
+            val safeBaseName = displayName.substringAfterLast('/').substringAfterLast('\\\\')
+                .replace(Regex("[^A-Za-z0-9._ -]"), "_")
+                .take(100)
+                .ifBlank { "theme.mtz" }
+            val targetName = if (File(directory, safeBaseName).exists()) {
+                "${System.currentTimeMillis()}-$safeBaseName"
+            } else safeBaseName
+            val destination = File(directory, targetName)
+            check(temporary.renameTo(destination)) { "Gagal menyimpan file MTZ." }
+
+            themes.removeAll { it.file.name == targetName }
+            themes.add(
+                MtzFile(targetName, destination, destination.length(), metadata)
+            )
+            message = "MTZ valid. ${metadata.entryCount} entri diperiksa."
         }.onFailure {
-            message = "Gagal mengimpor: ${it.message ?: "format file tidak valid"}"
+            message = "Gagal mengimpor: ${it.message ?: "format MTZ tidak valid"}"
         }
+        temporary.delete()
     }
 
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -102,8 +131,18 @@ private fun MtzHome() {
                                 modifier = Modifier.fillMaxWidth().padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(theme.name, style = MaterialTheme.typography.titleSmall)
-                                Text(formatSize(theme.size), style = MaterialTheme.typography.bodySmall)
+                                Text(theme.metadata.title ?: theme.name, style = MaterialTheme.typography.titleSmall)
+                                Text("File: ${theme.name}", style = MaterialTheme.typography.bodySmall)
+                                theme.metadata.author?.let {
+                                    Text("Desainer: $it", style = MaterialTheme.typography.bodySmall)
+                                }
+                                theme.metadata.version?.let {
+                                    Text("Versi: $it", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text(
+                                    "${formatSize(theme.size)} • ${theme.metadata.entryCount} entri",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = { showApplyInfo = true }) {
                                         Text("Terapkan")
@@ -112,6 +151,8 @@ private fun MtzHome() {
                                         if (theme.file.delete()) {
                                             themes.remove(theme)
                                             message = "File ${theme.name} dihapus."
+                                        } else {
+                                            message = "File gagal dihapus."
                                         }
                                     }) { Text("Hapus") }
                                 }
@@ -121,7 +162,7 @@ private fun MtzHome() {
                 }
             }
             Text(
-                "Penerapan tema langsung belum diaktifkan. Kompatibilitas Theme Manager dan jalur Shizuku harus diuji pada ROM perangkat sebelum fitur ini dibuka.",
+                "Penerapan langsung belum diaktifkan. Kompatibilitas Theme Manager dan Shizuku harus diuji pada ROM perangkat.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -131,11 +172,27 @@ private fun MtzHome() {
         AlertDialog(
             onDismissRequest = { showApplyInfo = false },
             title = { Text("Penerapan belum tersedia") },
-            text = { Text("File sudah tersimpan. Aplikasi belum menjalankan perintah penerapan karena akses Theme Manager berbeda antar versi MIUI dan HyperOS. Fitur akan diaktifkan setelah pemeriksaan perangkat dan izin Shizuku.") },
+            text = {
+                Text("File sudah lolos pemeriksaan arsip. Integrasi Theme Manager belum dijalankan karena jalur penerapan berbeda antar versi MIUI dan HyperOS.")
+            },
             confirmButton = {
                 TextButton(onClick = { showApplyInfo = false }) { Text("Mengerti") }
             }
         )
+    }
+}
+
+private fun copyWithLimit(input: InputStream, destination: File, maxBytes: Long) {
+    destination.outputStream().buffered().use { output ->
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            require(total <= maxBytes) { "Ukuran file melebihi batas 100 MB." }
+            output.write(buffer, 0, read)
+        }
     }
 }
 
