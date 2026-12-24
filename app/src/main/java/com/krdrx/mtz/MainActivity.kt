@@ -2,6 +2,7 @@ package com.krdrx.mtz
 
 import android.net.Uri
 import android.os.Bundle
+import rikka.shizuku.Shizuku
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -42,9 +43,23 @@ data class MtzFile(
 )
 
 class MainActivity : ComponentActivity() {
+    private val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, _ ->
+        if (requestCode == SHIZUKU_PERMISSION_REQUEST) runOnUiThread { recreate() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Shizuku.addRequestPermissionResultListener(permissionListener)
         setContent { MaterialTheme { MtzHome() } }
+    }
+
+    override fun onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(permissionListener)
+        super.onDestroy()
+    }
+
+    companion object {
+        const val SHIZUKU_PERMISSION_REQUEST = 7301
     }
 }
 
@@ -64,6 +79,7 @@ private fun MtzHome() {
     }
     var message by remember { mutableStateOf("Impor file MTZ dari penyimpanan perangkat.") }
     var showApplyInfo by remember { mutableStateOf(false) }
+    var diagnostics by remember { mutableStateOf(DeviceDiagnosticsReader.read(context)) }
 
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -116,6 +132,52 @@ private fun MtzHome() {
         ) {
             Text("MTZ-KRDRX", style = MaterialTheme.typography.headlineMedium)
             Text("Katalog dan pengelola tema MTZ", style = MaterialTheme.typography.bodyMedium)
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("Pemeriksaan perangkat", style = MaterialTheme.typography.titleMedium)
+                    Text("${diagnostics.manufacturer} ${diagnostics.model}")
+                    Text("Android ${diagnostics.androidVersion}")
+                    Text("Build: ${diagnostics.buildDisplay}")
+                    Text(
+                        "Theme Manager: ${diagnostics.themeManagerVersion ?: "Tidak terdeteksi"}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Shizuku: " + when {
+                            !diagnostics.shizukuInstalled -> "Belum terpasang"
+                            !diagnostics.shizukuRunning -> "Terpasang, server tidak aktif"
+                            diagnostics.shizukuPermissionGranted -> "Aktif dan izin diberikan"
+                            else -> "Aktif, izin belum diberikan"
+                        }
+                    )
+                    diagnostics.shizukuUid?.let { uid ->
+                        Text(if (uid == 0) "Mode akses: Root" else "Mode akses: ADB (UID $uid)")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            diagnostics = DeviceDiagnosticsReader.read(context)
+                        }) { Text("Periksa ulang") }
+                        if (diagnostics.shizukuRunning && !diagnostics.shizukuPermissionGranted) {
+                            Button(onClick = {
+                                runCatching {
+                                    Shizuku.requestPermission(MainActivity.SHIZUKU_PERMISSION_REQUEST)
+                                }.onFailure {
+                                    message = "Permintaan izin gagal: ${it.message}"
+                                }
+                            }) { Text("Minta izin") }
+                        }
+                    }
+                    if (!diagnostics.shizukuInstalled) {
+                        Text(
+                            "Pasang aplikasi Shizuku terlebih dahulu. Server Shizuku tidak disertakan di MTZ-KRDRX.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
             Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Impor file MTZ")
             }
@@ -162,7 +224,7 @@ private fun MtzHome() {
                 }
             }
             Text(
-                "Penerapan langsung belum diaktifkan. Kompatibilitas Theme Manager dan Shizuku harus diuji pada ROM perangkat.",
+                "Status diagnostik tidak membuktikan Theme Manager mengizinkan penerapan tema langsung. Fitur Terapkan tetap dikunci sampai alur penerapan diuji.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
