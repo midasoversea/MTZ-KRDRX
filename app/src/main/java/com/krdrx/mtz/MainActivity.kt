@@ -1,6 +1,9 @@
 package com.krdrx.mtz
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.net.Uri
+import android.widget.Toast
 import android.os.Bundle
 import rikka.shizuku.Shizuku
 import androidx.activity.ComponentActivity
@@ -176,6 +179,27 @@ private fun MtzHome() {
                         OutlinedButton(onClick = {
                             diagnostics = DeviceDiagnosticsReader.read(context)
                         }) { Text("Periksa ulang") }
+                        OutlinedButton(onClick = {
+                            val report = buildString {
+                                appendLine("MTZ-KRDRX - HASIL DIAGNOSTIK")
+                                appendLine("Perangkat: ${diagnostics.manufacturer} ${diagnostics.model}")
+                                appendLine("Android: ${diagnostics.androidVersion}")
+                                appendLine("Build: ${diagnostics.buildDisplay}")
+                                appendLine("Theme Manager: ${diagnostics.themeManagerVersion ?: "Tidak terdeteksi"}")
+                                appendLine("ApplyThemeForScreenshot: ${diagnostics.applyThemeActivity ?: "Tidak ditemukan"}")
+                                appendLine("ApplyThemeForScreenshot exported: ${diagnostics.applyThemeActivityExported}")
+                                appendLine("Shizuku terpasang: ${diagnostics.shizukuInstalled}")
+                                appendLine("Shizuku aktif: ${diagnostics.shizukuRunning}")
+                                appendLine("Izin Shizuku: ${diagnostics.shizukuPermissionGranted}")
+                                appendLine("Shizuku UID: ${diagnostics.shizukuUid}")
+                                appendLine()
+                                appendLine("AKTIVITAS THEME MANAGER:")
+                                diagnostics.themeManagerCandidateActivities.forEach { appendLine(it) }
+                            }
+                            val clipboard = context.getSystemService(ClipboardManager::class.java)
+                            clipboard.setPrimaryClip(ClipData.newPlainText("MTZ-KRDRX diagnostics", report))
+                            Toast.makeText(context, "Hasil diagnostik disalin. Tempelkan ke chat.", Toast.LENGTH_LONG).show()
+                        }) { Text("Salin hasil") }
                         if (diagnostics.shizukuRunning && !diagnostics.shizukuPermissionGranted) {
                             Button(onClick = {
                                 runCatching {
