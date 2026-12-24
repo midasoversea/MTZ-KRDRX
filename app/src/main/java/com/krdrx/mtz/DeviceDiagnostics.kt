@@ -16,13 +16,31 @@ data class DeviceDiagnostics(
     val shizukuUid: Int?,
     val themeManagerVersion: String?,
     val applyThemeActivity: String?,
-    val applyThemeActivityExported: Boolean?
+    val applyThemeActivityExported: Boolean?,
+    val themeManagerCandidateActivities: List<String>
 )
 
 object DeviceDiagnosticsReader {
     fun read(context: Context): DeviceDiagnostics {
         val shizukuInstalled = packageInstalled(context, "moe.shizuku.privileged.api")
         val themeVersion = packageVersion(context, "com.android.thememanager")
+        val themeActivities = runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(
+                "com.android.thememanager",
+                PackageManager.GET_ACTIVITIES
+            ).activities.orEmpty()
+                .filter { it.exported && it.enabled }
+                .map { it.name }
+                .filter {
+                    val name = it.lowercase()
+                    listOf("theme", "apply", "import", "resource", "local", "file").any { token ->
+                        name.contains(token)
+                    }
+                }
+                .distinct()
+                .sorted()
+        }.getOrDefault(emptyList())
         val applyActivity = runCatching {
             @Suppress("DEPRECATION")
             context.packageManager.getPackageInfo(
@@ -49,7 +67,8 @@ object DeviceDiagnosticsReader {
             shizukuUid = uid,
             themeManagerVersion = themeVersion,
             applyThemeActivity = applyActivity?.name,
-            applyThemeActivityExported = applyActivity?.exported
+            applyThemeActivityExported = applyActivity?.exported,
+            themeManagerCandidateActivities = themeActivities
         )
     }
 
