@@ -1,6 +1,9 @@
 package com.krdrx.mtz
 
 import android.content.ClipData
+import android.content.ComponentName
+import android.content.ServiceConnection
+import android.os.IBinder
 import android.content.ContentValues
 import android.os.Build
 import android.provider.MediaStore
@@ -57,6 +60,38 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Shizuku.addRequestPermissionResultListener(permissionListener)
         setContent { MaterialTheme { MtzHome() } }
+    }
+
+    fun runShizukuProbe(onResult: (String) -> Unit) {
+        if (!Shizuku.pingBinder()) {
+            onResult("Shizuku tidak aktif. Jalankan server Shizuku terlebih dahulu.")
+            return
+        }
+        if (Shizuku.checkSelfPermission() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            onResult("Izin Shizuku belum diberikan.")
+            return
+        }
+        val args = Shizuku.UserServiceArgs(
+            ComponentName(this, ShizukuProbeService::class.java)
+        ).daemon(false).tag("mtz-krdrx-readonly-probe").version(1)
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                val probe = IShizukuProbe.Stub.asInterface(binder)
+                Thread {
+                    val result = runCatching { probe.inspect() }
+                        .getOrElse { "Pemeriksaan gagal: ${it.message}" }
+                    runOnUiThread {
+                        onResult(result)
+                        runCatching { Shizuku.unbindUserService(args, this, true) }
+                    }
+                }.start()
+            }
+            override fun onServiceDisconnected(name: ComponentName?) {
+                runOnUiThread { onResult("Koneksi layanan Shizuku terputus.") }
+            }
+        }
+        runCatching { Shizuku.bindUserService(args, connection) }
+            .onFailure { onResult("Gagal menghubungkan layanan Shizuku: ${it.message}") }
     }
 
     override fun onDestroy() {
@@ -182,6 +217,10 @@ private fun MtzHome() {
                         OutlinedButton(onClick = {
                             diagnostics = DeviceDiagnosticsReader.read(context)
                         }) { Text("Periksa ulang") }
+                        OutlinedButton(onClick = {
+                            (context as? MainActivity)?.runShizukuProbe { message = it }
+                                ?: run { message = "Aktivitas utama tidak tersedia." }
+                        }) { Text("Uji akses Shizuku") }
                         OutlinedButton(onClick = {
                             val report = buildString {
                                 appendLine("MTZ-KRDRX - HASIL DIAGNOSTIK")
