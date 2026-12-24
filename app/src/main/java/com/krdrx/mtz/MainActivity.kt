@@ -153,6 +153,14 @@ private fun MtzHome() {
                         },
                         style = MaterialTheme.typography.bodySmall
                     )
+                    Text("Aktivitas Theme Manager yang tersedia:", style = MaterialTheme.typography.titleSmall)
+                    if (diagnostics.themeManagerCandidateActivities.isEmpty()) {
+                        Text("Tidak ada aktivitas exported yang cocok.")
+                    } else {
+                        diagnostics.themeManagerCandidateActivities.forEach { activity ->
+                            Text(activity, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     Text(
                         "Shizuku: " + when {
                             !diagnostics.shizukuInstalled -> "Belum terpasang"
