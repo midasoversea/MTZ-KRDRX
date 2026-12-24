@@ -88,7 +88,7 @@ private fun MtzHome() {
 
             val metadata = MtzArchiveValidator.inspect(temporary)
             val directory = File(context.filesDir, "themes").apply { mkdirs() }
-            val safeBaseName = displayName.substringAfterLast('/').substringAfterLast('\\\\')
+            val safeBaseName = displayName.substringAfterLast('/').substringAfterLast(92.toChar())
                 .replace(Regex("[^A-Za-z0-9._ -]"), "_")
                 .take(100)
                 .ifBlank { "theme.mtz" }
