@@ -1,0 +1,49 @@
+package com.krdrx.mtz
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import rikka.shizuku.Shizuku
+
+data class DeviceDiagnostics(
+    val manufacturer: String,
+    val model: String,
+    val androidVersion: String,
+    val buildDisplay: String,
+    val shizukuInstalled: Boolean,
+    val shizukuRunning: Boolean,
+    val shizukuPermissionGranted: Boolean,
+    val shizukuUid: Int?,
+    val themeManagerVersion: String?
+)
+
+object DeviceDiagnosticsReader {
+    fun read(context: Context): DeviceDiagnostics {
+        val shizukuInstalled = packageInstalled(context, "moe.shizuku.privileged.api")
+        val themeVersion = packageVersion(context, "com.android.thememanager")
+        val running = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        val permission = if (running) {
+            runCatching { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }
+                .getOrDefault(false)
+        } else false
+        val uid = if (running) runCatching { Shizuku.getUid() }.getOrNull() else null
+
+        return DeviceDiagnostics(
+            manufacturer = Build.MANUFACTURER.orEmpty(),
+            model = Build.MODEL.orEmpty(),
+            androidVersion = Build.VERSION.RELEASE.orEmpty(),
+            buildDisplay = Build.DISPLAY.orEmpty(),
+            shizukuInstalled = shizukuInstalled,
+            shizukuRunning = running,
+            shizukuPermissionGranted = permission,
+            shizukuUid = uid,
+            themeManagerVersion = themeVersion
+        )
+    }
+
+    private fun packageInstalled(context: Context, packageName: String): Boolean =
+        runCatching { context.packageManager.getPackageInfo(packageName, 0) }.isSuccess
+
+    private fun packageVersion(context: Context, packageName: String): String? =
+        runCatching { context.packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()
+}
